@@ -4,12 +4,31 @@ on:
   schedule:
     - cron: "0 4 * * *"
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
+# The schedule runs the full analyzer on main, up to a day late. The pull_request
+# trigger runs the same scan on the merge head of a PR into main, so the one
+# transition that protection actually gates (development -> main; see
+# main-protection and main-source-guard) is judged by this workflow instead of
+# by the calendar. Concurrency mirrors ci.yml: keyed per head, a PR run cannot
+# cancel the nightly on main and vice versa.
+concurrency:
+  # Scoped by head repository so a fork pull request cannot cancel a run on this repo's
+  # branches when it uses the same branch name.
+  group: analyze-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   cpp-analyzer:
+    # Only development PRs can merge into main (guard-source-branch); skip the
+    # 3-hour scan for fork or off-policy pull requests that are already unmergeable.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'development')
     runs-on: windows-latest
     timeout-minutes: 180
     steps:

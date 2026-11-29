@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+# A push and its pull_request are the same commit; one run per branch keeps the runner
+# pool and the check history free of duplicates, and the newer run supersedes the older.
+concurrency:
+  # Scoped by head repository so a fork pull request cannot cancel a run on this repo's
+  # branches when it uses the same branch name.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   tfms:
     # The framework list lives in csharp/Directory.Build.props (per ADR-0010). CI reads it here
@@ -18,7 +26,7 @@ jobs:
       matrix: ${{ steps.enumerate.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: 11.0.1xx
       - id: enumerate

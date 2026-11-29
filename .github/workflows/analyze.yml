@@ -4,12 +4,31 @@ on:
   schedule:
     - cron: "0 4 * * *"
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
+# The schedule runs the full analyzer on main, up to a day late. The pull_request
+# trigger runs the same scan on the merge head of a PR into main, so the one
+# transition that protection actually gates (development -> main; see
+# main-protection and main-source-guard) is judged by this workflow instead of
+# by the calendar. Concurrency mirrors ci.yml: keyed per head, a PR run cannot
+# cancel the nightly on main and vice versa.
+concurrency:
+  # Scoped by head repository so a fork pull request cannot cancel a run on this repo's
+  # branches when it uses the same branch name.
+  group: analyze-${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   cpp-analyzer:
+    # Only development PRs can merge into main (guard-source-branch); skip the
+    # 3-hour scan for fork or off-policy pull requests that are already unmergeable.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'development')
     runs-on: windows-latest
     timeout-minutes: 180
     steps:
@@ -21,6 +40,69 @@ jobs:
           configure-args: >-
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
             -DWSLC_BUILD_EXAMPLES=OFF
+      - name: Probe analysis substrate (clang-tidy vs image MSVC STL)
+        # The same guard Run-ClangTidy.ps1 runs internally, but as its own step: a
+        # substrate skew fails HERE, named as an environment verdict in the run
+        # summary, instead of surfacing as opaque findings inside the clang-analyzer step.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $s = "### Analysis substrate`n"
+          $s += "analyzer: $env:WSLC_CLANG_TIDY`n"
+          $s += "analyzer config: cpp/.clang-tidy-analyzer (sha256 $((Get-FileHash cpp/.clang-tidy-analyzer -Algorithm SHA256).Hash.Substring(0, 16)))`n"
+          try {
+            $out = (& ./cpp/scripts/Test-ClangToolchain.ps1 *>&1 | Out-String).Trim()
+            Write-Host $out
+            $s += "probe: $out`n"
+            $s += "verdict: the analyzer matches this image's MSVC STL; a red clang-analyzer below is a code or check-policy finding, not toolchain drift.`n"
+          } catch {
+            $s += "verdict: ENVIRONMENT - the analyzer cannot parse this image's MSVC STL; the red is substrate, not code.`n"
+            $s += "probe: $($_.Exception.Message)`n"
+            $s | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+            throw
+          }
+          $s | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
       - name: clang-analyzer (full project; warnings are errors)
         shell: pwsh
         run: ./cpp/scripts/Run-ClangTidy.ps1 -All -BuildDir cpp/build-analyze -ConfigFile cpp/.clang-tidy-analyzer
+
+  ledger:
+    name: Record failure in docs/ci-failures.md
+    needs: [cpp-analyzer]
+    # One row per red run, appended to the tracked ledger on development with the run's
+    # own token; pushes made with GITHUB_TOKEN trigger no further workflows, so this
+    # cannot recurse. Fork pull requests are skipped: their token cannot push here.
+    if: failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: development
+      - name: Append a failure row and push to development
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          when=$(date -u '+%Y-%m-%d %H:%M')
+          ref="${GITHUB_EVENT_PULL_REQUEST_HEAD_REF:-$GITHUB_REF_NAME}"
+          run_link="[run $GITHUB_RUN_ID](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          for attempt in 1 2 3; do
+            git fetch origin development
+            git reset --hard origin/development
+            printf '| %s | %s on %s | triage: not yet labelled | %s | open |\n' \
+              "$when" "$GITHUB_WORKFLOW" "$ref" "$run_link" >> docs/ci-failures.md
+            git add docs/ci-failures.md
+            if git commit -m "ci: record $GITHUB_WORKFLOW failure (run $GITHUB_RUN_ID)" \
+               && git push origin HEAD:development; then
+              echo "recorded: docs/ci-failures.md"
+              exit 0
+            fi
+            echo "ledger push raced (attempt $attempt); retrying on a fresh base"
+          done
+          echo "::warning::could not record the failure in docs/ci-failures.md after 3 attempts"
+          exit 1

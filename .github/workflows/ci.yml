@@ -241,3 +241,43 @@ jobs:
           name: packages
           path: csharp/artifacts/packages
           if-no-files-found: error
+
+  ledger:
+    name: Record failure in docs/ci-failures.md
+    needs: [tfms, unit-windows, guard-linux, cpp-windows, cpp-lint, cpp-asan, packages]
+    # One row per red run, appended to the tracked ledger on development with the run's
+    # own token; pushes made with GITHUB_TOKEN trigger no further workflows, so this
+    # cannot recurse. Fork pull requests are skipped: their token cannot push here.
+    if: failure() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: development
+      - name: Append a failure row and push to development
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          when=$(date -u '+%Y-%m-%d %H:%M')
+          ref="${GITHUB_EVENT_PULL_REQUEST_HEAD_REF:-$GITHUB_REF_NAME}"
+          run_link="[run $GITHUB_RUN_ID](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+          for attempt in 1 2 3; do
+            git fetch origin development
+            git reset --hard origin/development
+            printf '| %s | %s on %s | triage: not yet labelled | %s | open |\n' \
+              "$when" "$GITHUB_WORKFLOW" "$ref" "$run_link" >> docs/ci-failures.md
+            git add docs/ci-failures.md
+            if git commit -m "ci: record $GITHUB_WORKFLOW failure (run $GITHUB_RUN_ID)" \
+               && git push origin HEAD:development; then
+              echo "recorded: docs/ci-failures.md"
+              exit 0
+            fi
+            echo "ledger push raced (attempt $attempt); retrying on a fresh base"
+          done
+          echo "::warning::could not record the failure in docs/ci-failures.md after 3 attempts"
+          exit 1

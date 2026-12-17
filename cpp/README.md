@@ -63,7 +63,7 @@ Without presets, the equivalent configure is:
 
 ```powershell
 cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DWSLC_SDK_ROOT="$PWD/cpp/.packages/Microsoft.WSL.Containers.3.0.3"
+  -DWSLC_SDK_ROOT="$PWD/cpp/.packages/Microsoft.WSL.Containers.3.1.0"
 cmake --build cpp/build
 ctest --test-dir cpp/build --output-on-failure
 ```

@@ -2,6 +2,22 @@
 
 All notable changes to the `Wslc.Testcontainers*` packages and the C++ port.
 
+## Unreleased
+
+### Changed
+
+- `Microsoft.WSL.Containers` bumped to 3.1.0 for C# and C++. C# moves from 3.0.5 and the
+  C++ toolchain moves from 3.0.3, so both build on the same SDK. The runtime floor stays
+  WSL 2.9.3; the library does not call SDK APIs that require a newer runtime.
+
+### Fixed
+
+- Documentation now describes the 3.1.0 SDK correctly. It lists the session-scoped container
+  networks, network aliases, static addresses, capability additions and drops, host
+  loopback, and deferred init-process IO callbacks that the SDK exposes, and it states that
+  the library does not wrap those APIs. It no longer claims the SDK exposes no user-defined
+  networks, aliases, static addresses, or capability controls.
+
 ## 0.10.1
 
 ### Fixed

@@ -17,7 +17,7 @@ inputs:
   sdk-version:
     description: Microsoft.WSL.Containers package version restored under `cpp/.packages`.
     required: false
-    default: "3.0.3"
+    default: "3.1.0"
 
 runs:
   using: composite

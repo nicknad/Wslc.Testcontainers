@@ -155,6 +155,8 @@ See the [`csharp/README.md`](csharp/README.md) for the complete .NET API and con
 - x64 (AMD64). ARM64 is not supported or tested.
 - WSL 2.9.3 or newer
 - WSL Containers support
+- Built on `Microsoft.WSL.Containers` 3.1.0. The runtime floor stays WSL 2.9.3; this library
+  does not call APIs that require a newer runtime.
 
 Install or update WSL with:
 
@@ -216,23 +218,40 @@ Networking behavior is ultimately constrained by the underlying WSL Containers r
 
 ### Limits
 
-The networking surface in WSLC 3.0.3 consists of exactly two modes — `Bridged` (default) and
-`Isolated` (no NIC) — plus per-port TCP mappings onto Windows host ports (loopback by default,
-optional bind address). Everything else is unavailable, by upstream design rather than by
-omission in this library:
+This library exposes two networking modes: `Bridged` (default) and `Isolated` (no NIC). Per-port
+TCP mappings onto Windows host ports (loopback by default, optional bind address) apply in bridged
+mode. `Microsoft.WSL.Containers` 3.1.0 exposes more networking APIs that this library does not wrap:
 
-- **No user-defined networks.** `wslc network create/connect/disconnect` is CLI-only, built on a
-  private runtime interface; the public C and WinRT SDKs expose none of it, and Microsoft has
-  announced no plans to.
-- **No cross-container networking.** This library uses one WSLC session per container, and WSLC
-  networks are session-scoped state — so even the `wslc` CLI cannot join containers from two
-  different sessions.
-- **No network aliases, DNS names, links or static container IPs** — CLI-only options, no SDK
-  equivalent.
-- **No UDP mappings** — the WSLC runtime returns `E_NOTIMPL` for UDP.
-- **No egress policy** — `Isolated` (removing the NIC) is the only enforcement the runtime
-  honors; see [Why no egress allowlist?](#why-no-egress-allowlist) below.
-- **No `host`, macvlan, ipvlan or overlay networking.**
+- **Session networks.** The SDK exposes session-scoped bridge networks through
+  `Session.CreateNetwork`, `Session.GetNetworks`, `Session.DeleteNetwork`, and
+  `ContainerSettings.Networks`. `Container.ConnectNetwork` and `Container.DisconnectNetwork`
+  connect or disconnect a created or running container. These two calls require WSL 3.1.0 or
+  later and return `WSLC_E_RUNTIME_UPDATE_NEEDED` on older runtimes.
+- **Network aliases and static addresses.** `ContainerNetwork` accepts DNS aliases and static
+  IPv4/IPv6 addresses on user-defined networks. `ContainerSettings.Networks` cannot be combined
+  with `ContainerSettings.NetworkingMode`; this library sets only `NetworkingMode`.
+- **Capability additions and drops.** `ContainerSettings.CapabilityAdditions` and
+  `ContainerSettings.CapabilityDrops` set Linux capabilities. Computer policy can block
+  additions, in which case container creation fails with
+  `WSLC_E_CAPABILITY_ADDITIONS_DISABLED`. This library does not expose capability controls.
+- **Host loopback.** `SessionSettings.HostLoopback` lets containers reach Windows services on
+  loopback through a hostname. It requires WSL 3.0.5 or later. This library leaves it disabled.
+- **Deferred init-process IO callbacks.** The native SDK adds
+  `WSLC_CONTAINER_START_FLAG_DEFER_IO_CALLBACKS` and `WslcActivateContainerIOCallbacks`, which
+  hold init-process output until the caller activates the callbacks. The C# projection does not
+  expose these, and this library does not use them.
+
+The following remain unavailable in this library:
+
+- **Cross-container networking.** Each `WslContainer` runs in its own WSLC session, and WSLC
+  networks are session-scoped. A container in one `WslContainer` session cannot join a network
+  from another `WslContainer` session.
+- **UDP mappings.** The WSLC runtime returns `E_NOTIMPL` for UDP.
+- **Egress policy.** The SDK exposes no outbound network filter. `Isolated` (removing the NIC) is
+  the only containment mode this library offers; see
+  [Why no egress allowlist?](#why-no-egress-allowlist) below.
+- **`host`, macvlan, ipvlan or overlay networking.** The SDK exposes session-scoped bridge
+  networks only.
 
 ## Security considerations
 
@@ -245,7 +264,8 @@ In particular:
 - containers use bridged networking by default
 - network egress is available by default
 - processes run as the image's configured user, commonly `root`
-- the runtime does not currently provide the usual seccomp/capability/user-namespace controls
+- the library exposes no seccomp, capability, or user-namespace controls. The SDK exposes
+  capability additions and drops, and computer policy can block additions
 - host-directory mounts can provide write access to the Windows host
 - the library does not provide a mechanism for arbitrary in-container egress allowlisting
 - image pulls are subject to host policy: Microsoft Intune can disable WSL containers or restrict
@@ -269,8 +289,11 @@ not attempt to manufacture a security boundary that WSLC itself does not provide
 
 A tempting approach would be to configure `iptables` inside the container.
 
-The current WSLC environment does not provide the necessary `CAP_NET_ADMIN` capability, and the SDK
-does not expose a runtime-level outbound policy API.
+Containers start without `CAP_NET_ADMIN` (the runtime seeds a Docker-like default capability
+set), and the SDK does not expose a runtime-level outbound policy API. `Microsoft.WSL.Containers`
+3.0.5 and later can request capability additions and drops through container settings, but
+computer policy can block capability additions (`WSLC_E_CAPABILITY_ADDITIONS_DISABLED`), and
+this library does not expose capability controls.
 
 Consequently, an in-container firewall cannot be relied upon as an enforcement mechanism.
 

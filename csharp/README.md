@@ -24,27 +24,30 @@ var connectionString = postgres.GetConnectionString();
 > **Security: defaults are for *trusted* test dependencies, not hostile code.**
 > Out of the box this library (and the underlying WSL container runtime) provides
 > **no security boundary**: containers run bridged with full egress, processes run as
-> the image default user (usually root) with no seccomp/capability/user-namespace
-> controls, and every `WithVolume` is a write path onto the Windows host. Do **not**
-> run untrusted or agent-generated code with default settings. If you need containment
-> (e.g. an agent that may only talk to the API that invoked it), see
-> [Agent containment](docs/usage.md#agent-containment-note). `WithNetworkingMode(Isolated)`
-> is the boundary that works, while `WithScratchVolume` avoids exposing a Windows
-> directory rather than avoiding Windows storage entirely.
+> the image default user (usually root) with no seccomp or user-namespace controls,
+> and every `WithVolume` is a write path onto the Windows host. The library exposes no
+> capability controls. Do **not** run untrusted or agent-generated code with default
+> settings. If you need containment (e.g. an agent that may only talk to the API that
+> invoked it), see [Agent containment](docs/usage.md#agent-containment-note).
+> `WithNetworkingMode(Isolated)` is the boundary that works, while `WithScratchVolume`
+> avoids exposing a Windows directory rather than avoiding Windows storage entirely.
 >
-> **Egress allowlisting is intentionally not provided.** On the current WSLC runtime
-> (WSL 3.0.3) containers are not granted `CAP_NET_ADMIN` (the runtime seeds only a
-> Docker-like default capability set), so an in-container `iptables` policy can never be
-> installed, and the container settings exposed by the SDK contain no outbound policy
-> API either. The only enforcement the runtime currently honors is removing the NIC
-> entirely (`WithNetworkingMode(Isolated)`). A library cannot fix this from inside the
-> container; it needs runtime-side egress policy support.
+> **Egress allowlisting is intentionally not provided.** Containers start without
+> `CAP_NET_ADMIN` (the runtime seeds a Docker-like default capability set). The SDK
+> (`Microsoft.WSL.Containers` 3.0.5 and later) can request capability additions and
+> drops, but computer policy can block additions (`WSLC_E_CAPABILITY_ADDITIONS_DISABLED`)
+> and this library does not expose them. The SDK exposes no outbound network policy API
+> either. The only enforcement this library offers is removing the NIC entirely
+> (`WithNetworkingMode(Isolated)`). A library cannot fix this from inside the container;
+> it needs runtime-side egress policy support.
 
 ## Requirements
 
 - Windows 10 2004+ or Windows 11 (x64 / AMD64). ARM64 is not supported or tested.
 - WSL **2.9.3 or newer** with container support: `wsl --install` (or `wsl --update`)
 - .NET 8, 10 or 11 on Windows
+- Built on `Microsoft.WSL.Containers` 3.1.0. The runtime floor stays WSL 2.9.3; this library
+  does not call APIs that require a newer runtime.
 
 ## Install
 

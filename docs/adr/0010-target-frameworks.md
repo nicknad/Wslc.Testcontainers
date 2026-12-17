@@ -25,7 +25,7 @@ supported framework we shipped. The support windows are taken from the release n
 The Windows platform floor is `10.0.19041.0` in the TFM, `SupportedOSPlatformVersion`, the
 `[assembly: SupportedOSPlatform]` attribute, the `WslPlatform` guard, and the documented
 host requirement. `WindowsSdkPackageVersion` is pinned to `10.0.26100.80`, independent of
-the TFM platform version. `Microsoft.WSL.Containers` 3.0.3 ships a single
+the TFM platform version. `Microsoft.WSL.Containers` 3.1.0 ships a single
 `net8.0-windows10.0.19041.0` projection (lib and MSBuild targets); net9 and net10 projects
 already resolve it through NuGet's compatibility fallback, and net11 resolves it the same
 way.

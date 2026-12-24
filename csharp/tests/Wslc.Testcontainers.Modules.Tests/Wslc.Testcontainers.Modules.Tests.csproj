@@ -12,6 +12,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Azure.Messaging.ServiceBus" />
+    <!-- Override the vulnerable transitive version selected by Azure.Core. -->
+    <PackageReference Include="System.Text.Json" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
@@ -43,6 +46,7 @@
     <ProjectReference Include="..\..\src\Wslc.Testcontainers.Modules.Elasticsearch\Wslc.Testcontainers.Modules.Elasticsearch.csproj" />
     <ProjectReference Include="..\..\src\Wslc.Testcontainers.Modules.Kafka\Wslc.Testcontainers.Modules.Kafka.csproj" />
     <ProjectReference Include="..\..\src\Wslc.Testcontainers.Modules.Azurite\Wslc.Testcontainers.Modules.Azurite.csproj" />
+    <ProjectReference Include="..\..\src\Wslc.Testcontainers.Modules.AzureServiceBus\Wslc.Testcontainers.Modules.AzureServiceBus.csproj" />
   </ItemGroup>
 
 </Project>

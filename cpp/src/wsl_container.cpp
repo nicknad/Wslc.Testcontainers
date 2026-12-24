@@ -113,6 +113,16 @@ struct WslContainer::Impl
     wil::unique_hfile reuse_lock;
     internal::ProcessRegistry processes;
 
+    struct StartupDependency
+    {
+        WslContainer Container;
+        int Port;
+        std::function<std::map<std::string, std::string>(int)> InitEnvironment;
+        std::string LogSecret;
+    };
+
+    std::optional<StartupDependency> startupDependency;
+
     // WslcStartContainer with ATTACH streams the init process IO and blocks until that process
     // exits, so the attached call runs on a worker thread while Start waits for the running
     // state and Stop joins the thread after tearing the container down. The completion state is
@@ -221,6 +231,7 @@ private:
     void CreateScratchVolumes();
     void DeleteVolumeIfPresent(const std::string& volume_name);
     void CreateAndStartContainer(const std::string& Image);
+    static LogLine RedactInitLog(LogLine line, std::string_view secret);
     void StartContainerAttached(std::shared_ptr<internal::ContainerHandle> handle, const std::string& image);
     bool JoinStartThread();
     void ResolveMappedPortsIfNeeded(std::stop_token token);
@@ -267,6 +278,19 @@ void WslContainer::Impl::Start(WslContainer& target, std::stop_token caller)
     if (started)
     {
         return;
+    }
+
+    if (startupDependency)
+    {
+        WslcVersion version{};
+        // Host loopback requires WSL 3.0.5 or newer; do not launch a database it cannot reach.
+        if (SUCCEEDED(WslcGetVersion(&version)) &&
+            (version.major < 3 || (version.major == 3 && version.minor == 0 && version.revision < 5)))
+        {
+            throw WslRuntimeException("WSL host loopback requires WSL 3.0.5 or newer. Run 'wsl --update' and retry.");
+        }
+
+        startupDependency->Container.Start(caller);
     }
 
     std::stop_source startup_source;
@@ -380,6 +404,12 @@ void WslContainer::Impl::StartSession(const std::filesystem::path& storagePath)
     {
         internal::check(WslcSetSessionSettingsMemory(&settings, *configuration.MemoryMb),
                         internal::ErrorKind::Provisioning, "Failed to set the session memory", nullptr);
+    }
+
+    if (startupDependency)
+    {
+        internal::check(WslcSetSessionSettingsHostLoopback(&settings, c_hostLoopbackName),
+                        internal::ErrorKind::Provisioning, "Failed to enable Windows host loopback", nullptr);
     }
 
     WslcSession Handle = nullptr;
@@ -496,7 +526,13 @@ void WslContainer::Impl::CreateAndStartContainer(const std::string& Image)
     }
 
     // The SDK takes an array of "KEY=VALUE" strings.
-    const std::map<std::string, std::string> Environment = BuildEnvironment({});
+    std::map<std::string, std::string> dependencyEnvironment;
+    if (startupDependency)
+    {
+        const auto endpoint = startupDependency->Container.GetConnectEndpoint(startupDependency->Port);
+        dependencyEnvironment = startupDependency->InitEnvironment(endpoint.Port);
+    }
+    const std::map<std::string, std::string> Environment = BuildEnvironment(dependencyEnvironment);
     const std::vector<std::string> environmentStrings = internal::ToEnvironmentStrings(Environment);
     const std::vector<PCSTR> environmentValues = internal::ToNativeEnvironment(environmentStrings);
 
@@ -507,7 +543,9 @@ void WslContainer::Impl::CreateAndStartContainer(const std::string& Image)
             internal::ErrorKind::Provisioning, "Failed to set the init process Environment", nullptr);
     }
 
-    auto mainProcessState = internal::ProcessRunner::Prepare([this](LogLine line) { Logs->Publish(line); }, true);
+    auto mainProcessState = internal::ProcessRunner::Prepare(
+        [logs = Logs, secret = startupDependency ? startupDependency->LogSecret : std::string{}](LogLine line)
+        { logs->Publish(RedactInitLog(std::move(line), secret)); }, true);
     internal::check(WslcSetProcessSettingsCallbacks(&initSettings, mainProcessState->NativeCallbacks(),
                                                     mainProcessState->NativeContext()),
                     internal::ErrorKind::Provisioning, "Failed to set the init process callbacks", nullptr);
@@ -731,6 +769,27 @@ std::string WslContainer::Impl::InspectContainer(internal::ContainerHandle& Hand
     return result;
 }
 
+LogLine WslContainer::Impl::RedactInitLog(LogLine line, std::string_view secret)
+{
+    // The emulator logs SQL connection strings during database setup.
+    if (!secret.empty())
+    {
+        constexpr std::string_view replacement = "[redacted]";
+        for (std::size_t offset = 0; offset < line.Text.size();)
+        {
+            const auto match = line.Text.find(secret, offset);
+            if (match == std::string::npos)
+            {
+                break;
+            }
+            line.Text.replace(match, secret.size(), replacement);
+            offset = match + replacement.size();
+        }
+    }
+
+    return line;
+}
+
 void WslContainer::Impl::CopyConfiguredFiles(std::stop_token token)
 {
     for (const auto& file : configuration.Files)
@@ -870,6 +929,19 @@ void WslContainer::Impl::StopLocked([[maybe_unused]] std::stop_token token, bool
     started = false;
     UpdateState("Stopped");
     internal::ContainerHost::UnregisterCleanup(Name);
+
+    if (startupDependency)
+    {
+        try
+        {
+            // Killing the emulator should not crash the database it depends on.
+            startupDependency->Container.Stop();
+        }
+        catch (const std::exception& exception)
+        {
+            failures.push_back(exception.what());
+        }
+    }
 
     if (!failures.empty() && throw_on_error)
     {
@@ -1016,6 +1088,10 @@ void WslContainer::Impl::Dispose()
     {
         std::unique_lock lifecycle_lock(lifecycle);
         CleanupLocked(false);
+        if (startupDependency)
+        {
+            startupDependency->Container.Dispose();
+        }
     }
 
     Logs->Complete();
@@ -1384,6 +1460,13 @@ bool WslContainer::Impl::process_running(std::string processName, std::stop_toke
 WslContainer WslContainer::Create(internal::Configuration configuration)
 {
     return WslContainer(std::make_unique<Impl>(std::move(configuration)));
+}
+
+void WslContainer::OwnLoopbackDependency(WslContainer container, int port,
+                                         std::function<std::map<std::string, std::string>(int)> initEnvironment,
+                                         std::string logSecret)
+{
+    m_impl->startupDependency.emplace(std::move(container), port, std::move(initEnvironment), std::move(logSecret));
 }
 
 WslContainer::WslContainer(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}

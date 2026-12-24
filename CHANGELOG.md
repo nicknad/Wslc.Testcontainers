@@ -4,19 +4,23 @@ All notable changes to the `Wslc.Testcontainers*` packages and the C++ port.
 
 ## Unreleased
 
+### Added
+
+- Azure Service Bus emulator module in C# and C++, with an owned SQL Server Developer backend,
+  dynamic messaging and management ports, and explicit license acceptance. Requires WSL 3.0.5+.
+
 ### Changed
 
 - `Microsoft.WSL.Containers` bumped to 3.1.0 for C# and C++. C# moves from 3.0.5 and the
   C++ toolchain moves from 3.0.3, so both build on the same SDK. The runtime floor stays
-  WSL 2.9.3; the library does not call SDK APIs that require a newer runtime.
+  WSL 2.9.3 for core and existing modules.
 
 ### Fixed
 
 - Documentation now describes the 3.1.0 SDK correctly. It lists the session-scoped container
   networks, network aliases, static addresses, capability additions and drops, host
-  loopback, and deferred init-process IO callbacks that the SDK exposes, and it states that
-  the library does not wrap those APIs. It no longer claims the SDK exposes no user-defined
-  networks, aliases, static addresses, or capability controls.
+  loopback, and deferred init-process IO callbacks that the SDK exposes. It no longer claims
+  the SDK exposes no user-defined networks, aliases, static addresses, or capability controls.
 
 ## 0.10.1
 

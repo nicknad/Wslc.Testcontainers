@@ -85,6 +85,9 @@ Don't memorize waits per image. Each module encapsulates its own readiness:
 - `Wslc.Testcontainers.Modules.Azurite`: TCP 10000 (Blob) + the queue/table ports, readiness via
   three `successfully listening` log lines, `GetBlobEndpoint()` / `GetQueueEndpoint()` /
   `GetTableEndpoint()` and `GetConnectionString()` with explicit mapped endpoint URLs.
+- `Wslc.Testcontainers.Modules.AzureServiceBus`: TCP 5672 + HTTP 5300 `/health`,
+  `GetConnectionString()` for messaging and `GetManagementConnectionString()` for administration.
+  Only the emulator image cache can be reused; its SQL Server backend is always ephemeral.
 
 Prefer a new module over `WithPostgresDefaults()` extensions on the core
 builder: the core stays generic, presets stay versioned with their image.

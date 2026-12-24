@@ -1,7 +1,7 @@
 namespace Wslc.Testcontainers.Waiting;
 
 /// <summary>Waits until an HTTP request against a mapped port succeeds.</summary>
-internal sealed record HttpWaitStrategy(string Path, int Port) : PollingWaitStrategyBase
+internal sealed record HttpWaitStrategy(string Path, int Port, bool RequireSuccessStatusCode = false) : PollingWaitStrategyBase
 {
     // Redirects are not followed: a container can point Location at host-only or link-local
     // addresses, turning the readiness probe into an SSRF primitive. 3xx still counts as success.
@@ -25,7 +25,7 @@ internal sealed record HttpWaitStrategy(string Path, int Port) : PollingWaitStra
             using var response = await Client
                 .GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
-            return (int)response.StatusCode < 500;
+            return RequireSuccessStatusCode ? response.IsSuccessStatusCode : (int)response.StatusCode < 500;
         }
         catch (HttpRequestException)
         {

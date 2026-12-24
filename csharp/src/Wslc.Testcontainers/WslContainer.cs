@@ -47,6 +47,14 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
     private int _disposeRequested;
     private volatile FileStream? _reuseLock;
 
+    internal const string HostLoopbackName = "host.wslc.internal";
+    private static readonly Version MinimumHostLoopbackVersion = new(3, 0, 5);
+    private StartupDependency? _startupDependency;
+
+    private sealed record StartupDependency(
+        IWslContainer Container, int Port, Func<int, IReadOnlyDictionary<string, string>> InitEnvironment,
+        string LogSecret);
+
     internal WslContainer(WslContainerConfiguration configuration)
         : this(configuration, WslInstanceStore.Default)
     {
@@ -78,6 +86,11 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
 
     internal WslContainerConfiguration Configuration => _configuration;
 
+    internal void OwnLoopbackDependency(
+        IWslContainer container, int port, Func<int, IReadOnlyDictionary<string, string>> initEnvironment,
+        string logSecret) =>
+        _startupDependency = new(container, port, initEnvironment, logSecret);
+
     /// <inheritdoc />
     public IPEndPoint GetConnectEndpoint(int containerPort)
     {
@@ -95,6 +108,17 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_started)
             {
+                if (_startupDependency is { } dependency)
+                {
+                    if (Version.TryParse(WslcHost.GetVersion(), out var version) && version < MinimumHostLoopbackVersion)
+                    {
+                        throw new WslRuntimeException(
+                            $"WSL {version} does not support host loopback. Run 'wsl --update' to install WSL {MinimumHostLoopbackVersion} or newer.");
+                    }
+
+                    await dependency.Container.StartAsync(cancellationToken).ConfigureAwait(false);
+                }
+
                 await StartCoreAsync(cancellationToken).ConfigureAwait(false);
             }
         }, cancellationToken);
@@ -247,6 +271,10 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
         finally
         {
             _logs.Complete();
+            if (_startupDependency is { } dependency)
+            {
+                await dependency.Container.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         // Deliberately not disposing _lifecycle: a caller may be queued on WaitAsync, and
@@ -507,6 +535,11 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
         try
         {
             var settings = new SessionSettings(Name, storagePath);
+            if (_startupDependency is not null)
+            {
+                settings.HostLoopback = HostLoopbackName;
+            }
+
             if (_configuration.CpuCount is { } cpuCount)
             {
                 settings.CpuCount = cpuCount;
@@ -605,7 +638,7 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
             throw new WslProvisioningException($"Failed to create the container from image '{image}': {exception.Message}", exception);
         }
 
-        _mainProcess = new ContainerProcess(_container.InitProcess, captureOutput: true, _logs.Publish);
+        _mainProcess = new ContainerProcess(_container.InitProcess, captureOutput: true, PublishInitLog);
 
         try
         {
@@ -698,10 +731,24 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
             commandLine = new List<string>(3) { "/bin/sh", "-c", "while true; do sleep 3600; done" };
         }
 
+        var dependencyEnvironment = _startupDependency is { } dependency
+            ? dependency.InitEnvironment(dependency.Container.GetConnectEndpoint(dependency.Port).Port)
+            : null;
         return WslcProcessRunner.CreateSettings(
             commandLine,
             _configuration.WorkingDirectory,
-            BuildEnvironment(null));
+            BuildEnvironment(dependencyEnvironment));
+    }
+
+    private void PublishInitLog(LogLine line)
+    {
+        // The emulator logs SQL connection strings during database setup.
+        if (_startupDependency is { } dependency && line.Text.Contains(dependency.LogSecret, StringComparison.Ordinal))
+        {
+            line = new LogLine(line.Source, line.Text.Replace(dependency.LogSecret, "[redacted]", StringComparison.Ordinal), line.Timestamp);
+        }
+
+        _logs.Publish(line);
     }
 
     private async Task CopyConfiguredFilesAsync(CancellationToken cancellationToken)
@@ -832,6 +879,19 @@ public sealed class WslContainer : IWslContainer, IWaitTarget
         _started = false;
         UpdateState("Stopped");
         WslContainerHost.Unregister(Name);
+
+        if (_startupDependency is { } dependency)
+        {
+            try
+            {
+                // Killing the emulator should not crash the database it depends on.
+                await dependency.Container.StopAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                failures.Add(exception);
+            }
+        }
 
         if (failures.Count > 0 && throwOnError)
         {

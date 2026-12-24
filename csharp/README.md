@@ -46,8 +46,8 @@ var connectionString = postgres.GetConnectionString();
 - Windows 10 2004+ or Windows 11 (x64 / AMD64). ARM64 is not supported or tested.
 - WSL **2.9.3 or newer** with container support: `wsl --install` (or `wsl --update`)
 - .NET 8, 10 or 11 on Windows
-- Built on `Microsoft.WSL.Containers` 3.1.0. The runtime floor stays WSL 2.9.3; this library
-  does not call APIs that require a newer runtime.
+- Built on `Microsoft.WSL.Containers` 3.1.0. The general runtime floor is WSL 2.9.3;
+  the Azure Service Bus emulator module requires WSL 3.0.5 or newer.
 
 ## Install
 
@@ -71,6 +71,7 @@ dotnet add package Wslc.Testcontainers.Modules.Keycloak
 dotnet add package Wslc.Testcontainers.Modules.Elasticsearch
 dotnet add package Wslc.Testcontainers.Modules.Kafka
 dotnet add package Wslc.Testcontainers.Modules.Azurite
+dotnet add package Wslc.Testcontainers.Modules.AzureServiceBus
 dotnet add package Wslc.Testcontainers.Modules.Mosquitto
 dotnet add package Wslc.Testcontainers.Modules.HiveMq
 dotnet add package Wslc.Testcontainers.Modules.Artemis
@@ -335,6 +336,11 @@ await azurite.StartAsync();
 var storage = azurite.GetConnectionString(); // explicit Blob/Queue/Table endpoints
 var blob = azurite.GetBlobEndpoint();         // http://host:port/devstoreaccount1
 
+await using var serviceBus = new AzureServiceBusBuilder().WithLicenseAccepted().Build();
+await serviceBus.StartAsync();
+var messaging = serviceBus.GetConnectionString();            // ServiceBusClient
+var management = serviceBus.GetManagementConnectionString(); // ServiceBusAdministrationClient
+
 await using var mosquitto = new MosquittoBuilder().Build();
 await mosquitto.StartAsync();
 var mqtt = mosquitto.GetConnectionString(); // mqtt://host:port; the shipped config allows anonymous clients
@@ -353,6 +359,10 @@ var artemisMqtt = artemis.GetConnectionString(); // mqtt://user:pass@host:port; 
 > module picks a free loopback port when you call `Build()`, and `StartAsync` fails fast if that port
 > is taken by the time the container starts — so avoid starting several Kafka containers in parallel.
 > All other modules keep dynamic ports.
+
+The Azure Service Bus emulator owns a dedicated SQL Server container. Review the license terms
+and host loopback behavior in the [usage guide](../docs/usage.md#azure-service-bus-emulator)
+before opting in.
 
 See `examples/Postgres/` (console) and `examples/Postgres.Tests/` (shared xUnit
 fixture with per-test reset).

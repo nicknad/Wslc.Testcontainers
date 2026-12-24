@@ -1,0 +1,10 @@
+#nullable enable
+const Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer.DefaultPort = 5672 -> int
+const Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer.ManagementPort = 5300 -> int
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusBuilder
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusBuilder.AzureServiceBusBuilder() -> void
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusBuilder.Build() -> Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer!
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusBuilder.WithLicenseAccepted() -> Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusBuilder!
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer.GetConnectionString() -> string!
+Wslc.Testcontainers.Modules.AzureServiceBus.AzureServiceBusContainer.GetManagementConnectionString() -> string!

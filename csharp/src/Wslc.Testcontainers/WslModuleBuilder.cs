@@ -81,7 +81,9 @@ public abstract class WslModuleBuilder<TBuilder>
     protected TimeSpan WaitTimeout => _timeout;
 
     /// <summary>Builds the core container with the module readiness waits applied.</summary>
-    protected IWslContainer BuildContainer()
+    protected IWslContainer BuildContainer() => BuildCoreContainer();
+
+    internal WslContainer BuildCoreContainer()
     {
         var startupTimeout = ComputeStartupTimeout(_timeout);
         var builder = new WslContainerBuilder()

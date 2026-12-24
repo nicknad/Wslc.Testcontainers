@@ -111,6 +111,7 @@ The .NET implementation currently includes modules for:
 - Elasticsearch
 - Kafka
 - Azure Storage (Azurite)
+- Azure Service Bus emulator
 - Mosquitto
 - HiveMQ Community Edition
 - ActiveMQ Artemis
@@ -155,8 +156,8 @@ See the [`csharp/README.md`](csharp/README.md) for the complete .NET API and con
 - x64 (AMD64). ARM64 is not supported or tested.
 - WSL 2.9.3 or newer
 - WSL Containers support
-- Built on `Microsoft.WSL.Containers` 3.1.0. The runtime floor stays WSL 2.9.3; this library
-  does not call APIs that require a newer runtime.
+- Built on `Microsoft.WSL.Containers` 3.1.0. The general runtime floor is WSL 2.9.3;
+  the Azure Service Bus emulator module requires WSL 3.0.5 or newer.
 
 Install or update WSL with:
 
@@ -220,7 +221,7 @@ Networking behavior is ultimately constrained by the underlying WSL Containers r
 
 This library exposes two networking modes: `Bridged` (default) and `Isolated` (no NIC). Per-port
 TCP mappings onto Windows host ports (loopback by default, optional bind address) apply in bridged
-mode. `Microsoft.WSL.Containers` 3.1.0 exposes more networking APIs that this library does not wrap:
+mode. `Microsoft.WSL.Containers` 3.1.0 exposes additional networking APIs:
 
 - **Session networks.** The SDK exposes session-scoped bridge networks through
   `Session.CreateNetwork`, `Session.GetNetworks`, `Session.DeleteNetwork`, and
@@ -235,7 +236,8 @@ mode. `Microsoft.WSL.Containers` 3.1.0 exposes more networking APIs that this li
   additions, in which case container creation fails with
   `WSLC_E_CAPABILITY_ADDITIONS_DISABLED`. This library does not expose capability controls.
 - **Host loopback.** `SessionSettings.HostLoopback` lets containers reach Windows services on
-  loopback through a hostname. It requires WSL 3.0.5 or later. This library leaves it disabled.
+  loopback through a hostname. It requires WSL 3.0.5 or later. The Azure Service Bus emulator module
+  enables it only for the emulator session so it can reach its SQL Server backend.
 - **Deferred init-process IO callbacks.** The native SDK adds
   `WSLC_CONTAINER_START_FLAG_DEFER_IO_CALLBACKS` and `WslcActivateContainerIOCallbacks`, which
   hold init-process output until the caller activates the callbacks. The C# projection does not

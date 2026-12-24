@@ -156,6 +156,7 @@ protected:
     }
 
 private:
+    friend class modules::AzureServiceBusBuilder;
     WslContainer m_inner;
 };
 

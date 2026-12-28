@@ -2,18 +2,26 @@
 
 All notable changes to the `Wslc.Testcontainers*` packages and the C++ port.
 
-## Unreleased
+## 0.11.0
 
 ### Added
 
 - Azure Service Bus emulator module in C# and C++, with an owned SQL Server Developer backend,
   dynamic messaging and management ports, and explicit license acceptance. Requires WSL 3.0.5+.
+- `KillAsync` (C#) / `Kill` (C++): abrupt crash stop by SIGKILL to the init process, with no
+  SIGTERM phase and no stop-timeout grace. Session storage is preserved as with `StopAsync`, so a
+  subsequent start re-provisions the same instance.
+- `FaultShim` refuse control: `RefuseNewConnections()` / `AcceptNewConnections()` release and
+  rebind the relay listener, so a refused relay is a genuine dead port while live connections
+  keep flowing.
 
 ### Changed
 
 - `Microsoft.WSL.Containers` bumped to 3.1.0 for C# and C++. C# moves from 3.0.5 and the
   C++ toolchain moves from 3.0.3, so both build on the same SDK. The runtime floor stays
   WSL 2.9.3 for core and existing modules.
+- `FaultDirection` members renamed `ClientToBroker`/`BrokerToClient` →
+  `ClientToTarget`/`TargetToClient` (ordinals unchanged).
 
 ### Fixed
 

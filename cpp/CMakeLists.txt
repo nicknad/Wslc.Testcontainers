@@ -292,6 +292,13 @@ target_include_directories(wslc_azurite PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modu
 target_link_libraries(wslc_azurite PUBLIC wslc)
 wslc_apply_strict_options(wslc_azurite)
 
+add_library(wslc_azure_service_bus STATIC modules/azure_service_bus/azure_service_bus.cpp)
+add_library(wslc::azure_service_bus ALIAS wslc_azure_service_bus)
+target_include_directories(wslc_azure_service_bus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modules/azure_service_bus/include"
+                                                  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(wslc_azure_service_bus PUBLIC wslc PRIVATE wslc_sqlserver)
+wslc_apply_strict_options(wslc_azure_service_bus)
+
 add_library(wslc_mosquitto STATIC modules/mosquitto/mosquitto.cpp)
 add_library(wslc::mosquitto ALIAS wslc_mosquitto)
 target_include_directories(wslc_mosquitto PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/modules/mosquitto/include")

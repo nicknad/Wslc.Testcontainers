@@ -14,9 +14,10 @@ void EnsureWinsock();
 bool TcpProbe(const std::string& host, int port, std::chrono::milliseconds timeout, std::stop_token token);
 
 /// <summary>
-/// Performs an HTTP GET and returns true when the response status is below 500. Connection or
-/// protocol failures return false; caller cancellation throws OperationCanceledException.
+/// Performs an HTTP GET, accepting 2xx only when requireSuccessStatusCode is true and statuses
+/// below 500 otherwise. Connection or protocol failures return false; cancellation throws.
 /// </summary>
-bool HttpGetSucceeds(const std::string& host, int port, const std::string& pathAndQuery, std::stop_token token);
+bool HttpGetSucceeds(const std::string& host, int port, const std::string& pathAndQuery, std::stop_token token,
+                     bool requireSuccessStatusCode = false);
 
 } // namespace wslc::internal

@@ -1,7 +1,7 @@
 # Usage — containers for testing
 
 This guide shows how to use `Wslc.Testcontainers` for .NET integration tests.
-It covers the core container, the PostgreSql/Redis/Valkey/MariaDB/SQL Server/RabbitMQ/Mosquitto/HiveMQ/Artemis/MongoDB/NATS/Mailpit/RustFS/WireMock/Qdrant/ClickHouse/Vault/Keycloak/Elasticsearch/Kafka modules, and the xUnit patterns
+It covers the core container, the PostgreSql/Redis/Valkey/MariaDB/SQL Server/RabbitMQ/Mosquitto/HiveMQ/Artemis/MongoDB/NATS/Mailpit/RustFS/WireMock/Qdrant/ClickHouse/Vault/Keycloak/Elasticsearch/Kafka/Azurite/Azure Service Bus modules, and the xUnit patterns
 used in `examples/`. For failure triage see `troubleshooting.md`; for caching
 semantics see `reuse.md`.
 
@@ -57,8 +57,8 @@ see [Egress policy](#egress-policy-not-offered).
   with `WslRuntimeException` when components are missing.
 - .NET 8, 10 or 11 on Windows. Building the repo needs the .NET 11 SDK
   (`global.json`); test options are passed after `--` (Microsoft Testing Platform).
-- Built on `Microsoft.WSL.Containers` 3.1.0. The runtime floor stays WSL 2.9.3; the library
-  does not call APIs that require a newer runtime.
+- Built on `Microsoft.WSL.Containers` 3.1.0. The general runtime floor is WSL 2.9.3;
+  the Azure Service Bus emulator module requires WSL 3.0.5 or newer.
 
 ```powershell
 dotnet build Wslc.Testcontainers.slnx
@@ -94,6 +94,7 @@ dotnet add package Wslc.Testcontainers.Modules.Keycloak
 dotnet add package Wslc.Testcontainers.Modules.Elasticsearch
 dotnet add package Wslc.Testcontainers.Modules.Kafka
 dotnet add package Wslc.Testcontainers.Modules.Azurite
+dotnet add package Wslc.Testcontainers.Modules.AzureServiceBus
 ```
 
 ## Quickstart
@@ -366,6 +367,31 @@ var blobEndpoint = azurite.GetBlobEndpoint(); // http://host:port/devstoreaccoun
 
 `UseDevelopmentStorage=true` cannot be used because the host ports are dynamic; the module renders
 the full connection string, including the well-known `devstoreaccount1` account.
+
+### Azure Service Bus emulator
+
+Review the [emulator and SQL Server license terms](https://learn.microsoft.com/en-us/azure/service-bus-messaging/test-locally-with-service-bus-emulator)
+before calling `WithLicenseAccepted()`.
+
+```csharp
+using Wslc.Testcontainers.Modules.AzureServiceBus;
+
+await using var serviceBus = new AzureServiceBusBuilder().WithLicenseAccepted().Build();
+await serviceBus.StartAsync();
+var messaging = serviceBus.GetConnectionString();            // ServiceBusClient
+var management = serviceBus.GetManagementConnectionString(); // ServiceBusAdministrationClient
+```
+
+The pinned emulator image includes `queue.1`. You can also provision queues at runtime with
+`ServiceBusAdministrationClient`. Use the management connection string for administration; it
+targets a different dynamically mapped port from AMQP messaging.
+
+The module starts a dedicated SQL Server Developer container before starting the emulator and
+stops both together. A cold start pulls both images. SQL uses a generated password, which the
+library redacts from captured emulator logs. Its dynamic host port is bound to Windows loopback,
+not the LAN. The emulator session can reach **all Windows loopback listeners** through
+`host.wslc.internal`, not just SQL Server. Use only trusted emulator images. WSL 3.0.5 or newer is
+required for host loopback. SQL state is discarded on restart, even if emulator image reuse is enabled.
 
 ## Fault injection
 
@@ -819,7 +845,8 @@ From the [WSLC architecture deep dive](https://devblogs.microsoft.com/commandlin
   session-scoped container networks, network aliases, static addresses, host loopback, and
   runtime network connect and disconnect on WSL 3.1.0 or later. The native SDK also exposes
   deferred init-process IO callbacks through `WSLC_CONTAINER_START_FLAG_DEFER_IO_CALLBACKS`
-  and `WslcActivateContainerIOCallbacks`. This library wraps none of those APIs.
+  and `WslcActivateContainerIOCallbacks`. Only the Azure Service Bus emulator module uses host
+  loopback; these SDK features are not exposed as general builder options.
 
 ## Agent containment note
 
@@ -846,7 +873,7 @@ that invoked it:
 4. **Observe.** `SubscribeLogs` + `Exec` audit trail is your record; `DisposeAsync`
    destroys the session VHD/scratch on completion.
 
-Not exposed by this library: session-scoped container networks, network aliases, static
+Not exposed as general builder options: session-scoped container networks, network aliases, static
 addresses, capability additions and drops, host loopback, and custom bind defaults beyond
 per-port `bindAddress`. Not exposed by the SDK in `Microsoft.WSL.Containers` 3.1.0: non-root
 users, seccomp profiles, user namespaces, read-only rootfs, image signing, or any outbound

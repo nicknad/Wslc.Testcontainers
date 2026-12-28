@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>$(WslcTargetFrameworks)</TargetFrameworks>
+    <WindowsSdkPackageVersion>10.0.26100.80</WindowsSdkPackageVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <Description>Azure Service Bus emulator module for Wslc.Testcontainers, with a managed SQL Server backend.</Description>
+    <PackageTags>wsl;containers;testing;integration-testing;testcontainers;windows;azure;servicebus;amqp</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Wslc.Testcontainers\Wslc.Testcontainers.csproj" />
+    <ProjectReference Include="..\Wslc.Testcontainers.Modules.SqlServer\Wslc.Testcontainers.Modules.SqlServer.csproj" />
+  </ItemGroup>
+
+</Project>

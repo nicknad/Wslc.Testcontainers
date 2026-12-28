@@ -7,6 +7,8 @@
 #include "wslc/waiting/i_wait_target.hpp"
 
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -21,6 +23,11 @@ class WslContainerBuilder;
 namespace internal
 {
 struct Configuration;
+}
+
+namespace modules
+{
+class AzureServiceBusBuilder;
 }
 
 /// <summary>
@@ -144,9 +151,15 @@ public:
 
 private:
     friend class WslContainerBuilder;
+    friend class modules::AzureServiceBusBuilder;
     struct Impl;
     explicit WslContainer(std::unique_ptr<Impl> impl);
     static WslContainer Create(internal::Configuration configuration);
+
+    static constexpr const char* c_hostLoopbackName = "host.wslc.internal";
+    void OwnLoopbackDependency(WslContainer container, int port,
+                               std::function<std::map<std::string, std::string>(int)> initEnvironment,
+                               std::string logSecret);
 
     std::unique_ptr<Impl> m_impl;
 };

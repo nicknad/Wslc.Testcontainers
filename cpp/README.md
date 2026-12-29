@@ -63,7 +63,7 @@ Without presets, the equivalent configure is:
 
 ```powershell
 cmake -S cpp -B cpp/build -G Ninja -DCMAKE_BUILD_TYPE=Release `
-  -DWSLC_SDK_ROOT="$PWD/cpp/.packages/Microsoft.WSL.Containers.3.0.3"
+  -DWSLC_SDK_ROOT="$PWD/cpp/.packages/Microsoft.WSL.Containers.3.1.0"
 cmake --build cpp/build
 ctest --test-dir cpp/build --output-on-failure
 ```
@@ -164,6 +164,7 @@ Typed module builders live in `cpp/modules/`:
 
 ```cpp
 #include <wslc/modules/artemis.hpp>
+#include <wslc/modules/azure_service_bus.hpp>
 #include <wslc/modules/azurite.hpp>
 #include <wslc/modules/clickhouse.hpp>
 #include <wslc/modules/keycloak.hpp>
@@ -289,6 +290,11 @@ auto azurite = azuriteBuilder.Build();
 azurite.Start();
 const std::string storage = azurite.GetConnectionString(); // explicit Blob/Queue/Table endpoints
 const std::string blob = azurite.GetBlobEndpoint();        // http://host:port/devstoreaccount1
+
+auto serviceBus = wslc::modules::AzureServiceBusBuilder{}.WithLicenseAccepted().Build();
+serviceBus.Start();
+const std::string messaging = serviceBus.GetConnectionString();
+const std::string management = serviceBus.GetManagementConnectionString();
 ```
 
 > **Kafka reserves a fixed host port.** A broker tells clients to reconnect to its advertised
@@ -296,6 +302,10 @@ const std::string blob = azurite.GetBlobEndpoint();        // http://host:port/d
 > module picks a free loopback port when you call `Build()`, and `Start` fails fast if that port is
 > taken by the time the container starts — so avoid starting several Kafka containers in parallel.
 > All other modules keep dynamic ports.
+
+Link `wslc::azure_service_bus` for the Azure Service Bus emulator. It requires WSL 3.0.5 or newer
+and owns a dedicated SQL Server container. Review the license terms and host loopback behavior
+in the [usage guide](../docs/usage.md#azure-service-bus-emulator) before opting in.
 
 ## Configuration
 

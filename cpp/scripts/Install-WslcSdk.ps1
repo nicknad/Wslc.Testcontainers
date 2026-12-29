@@ -10,10 +10,10 @@
 
 .EXAMPLE
   ./cpp/scripts/Install-WslcSdk.ps1
-  ./cpp/scripts/Install-WslcSdk.ps1 -Version 3.0.3 -Destination cpp/.packages
+  ./cpp/scripts/Install-WslcSdk.ps1 -Version 3.1.0 -Destination cpp/.packages
 #>
 param(
-  [string]$Version = '3.0.3',
+  [string]$Version = '3.1.0',
   [string]$Destination = (Join-Path $PSScriptRoot '..\.packages'),
   [string]$Sha512 = ''
 )
@@ -23,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 # SHA512 pin for each supported SDK version (hex, verified against nuget.org).
 $pinnedHashes = @{
   '3.0.3' = 'E8D8F971D6B41CFE4710AD58C20EDB9AB8EC6C0E1DCDCEC56505DC03EC39C42C2B8C6947FB0FF0031A28756CDAD04F0E9123108D3A371927966B8314D2C7FF3B'
+  '3.1.0' = '8F961527AB3CFE9D590F34A1B0B94C5AFBA62CBAF968E0842F79DA9CC262939907C47C1EB4F29E3DE8E48703405403874207AD6FA009FE7DFAC61DCD48E63EF1'
 }
 
 if (-not $Sha512) {

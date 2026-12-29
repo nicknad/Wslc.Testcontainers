@@ -1,7 +1,7 @@
 # Usage — containers for testing
 
 This guide shows how to use `Wslc.Testcontainers` for .NET integration tests.
-It covers the core container, the PostgreSql/Redis/Valkey/MariaDB/SQL Server/RabbitMQ/Mosquitto/HiveMQ/Artemis/MongoDB/NATS/Mailpit/RustFS/WireMock/Qdrant/ClickHouse/Vault/Keycloak/Elasticsearch/Kafka modules, and the xUnit patterns
+It covers the core container, the PostgreSql/Redis/Valkey/MariaDB/SQL Server/RabbitMQ/Mosquitto/HiveMQ/Artemis/MongoDB/NATS/Mailpit/RustFS/WireMock/Qdrant/ClickHouse/Vault/Keycloak/Elasticsearch/Kafka/Azurite/Azure Service Bus modules, and the xUnit patterns
 used in `examples/`. For failure triage see `troubleshooting.md`; for caching
 semantics see `reuse.md`.
 
@@ -16,12 +16,14 @@ library nor the underlying WSL container runtime offers an out-of-the-box securi
 boundary against hostile code running inside a container:
 
 - **Full egress by default.** Bridged containers can reach the internet, the LAN and
-  the Windows host. The runtime exposes no outbound filter, and the library cannot
-  install one from inside the container (no `CAP_NET_ADMIN`), so the only enforced
-  choice is the NIC-less `WithNetworkingMode(Isolated)`.
+  the Windows host. The SDK exposes no outbound filter. Containers start without
+  `CAP_NET_ADMIN`, and this library exposes no capability controls, so the only enforced
+  choice this library offers is the NIC-less `WithNetworkingMode(Isolated)`.
 - **Root by default, no syscall filtering.** Processes run as the image default user
-  (usually root). WSLC exposes no seccomp profiles, capability drops, user namespaces
-  or read-only rootfs.
+  (usually root). WSLC exposes no seccomp profiles, user namespaces or read-only rootfs.
+  `Microsoft.WSL.Containers` 3.0.5 and later exposes capability additions and drops on
+  container settings. Computer policy can block additions
+  (`WSLC_E_CAPABILITY_ADDITIONS_DISABLED`), and this library does not expose them.
 - **Mounts are host write paths.** Every writable `WithVolume` lets the container
   create/modify/delete files on the Windows host. The container cannot see host files
   it was not explicitly given — but anything mounted writable is fully exposed.
@@ -55,6 +57,8 @@ see [Egress policy](#egress-policy-not-offered).
   with `WslRuntimeException` when components are missing.
 - .NET 8, 10 or 11 on Windows. Building the repo needs the .NET 11 SDK
   (`global.json`); test options are passed after `--` (Microsoft Testing Platform).
+- Built on `Microsoft.WSL.Containers` 3.1.0. The general runtime floor is WSL 2.9.3;
+  the Azure Service Bus emulator module requires WSL 3.0.5 or newer.
 
 ```powershell
 dotnet build Wslc.Testcontainers.slnx
@@ -90,6 +94,7 @@ dotnet add package Wslc.Testcontainers.Modules.Keycloak
 dotnet add package Wslc.Testcontainers.Modules.Elasticsearch
 dotnet add package Wslc.Testcontainers.Modules.Kafka
 dotnet add package Wslc.Testcontainers.Modules.Azurite
+dotnet add package Wslc.Testcontainers.Modules.AzureServiceBus
 ```
 
 ## Quickstart
@@ -363,6 +368,31 @@ var blobEndpoint = azurite.GetBlobEndpoint(); // http://host:port/devstoreaccoun
 `UseDevelopmentStorage=true` cannot be used because the host ports are dynamic; the module renders
 the full connection string, including the well-known `devstoreaccount1` account.
 
+### Azure Service Bus emulator
+
+Review the [emulator and SQL Server license terms](https://learn.microsoft.com/en-us/azure/service-bus-messaging/test-locally-with-service-bus-emulator)
+before calling `WithLicenseAccepted()`.
+
+```csharp
+using Wslc.Testcontainers.Modules.AzureServiceBus;
+
+await using var serviceBus = new AzureServiceBusBuilder().WithLicenseAccepted().Build();
+await serviceBus.StartAsync();
+var messaging = serviceBus.GetConnectionString();            // ServiceBusClient
+var management = serviceBus.GetManagementConnectionString(); // ServiceBusAdministrationClient
+```
+
+The pinned emulator image includes `queue.1`. You can also provision queues at runtime with
+`ServiceBusAdministrationClient`. Use the management connection string for administration; it
+targets a different dynamically mapped port from AMQP messaging.
+
+The module starts a dedicated SQL Server Developer container before starting the emulator and
+stops both together. A cold start pulls both images. SQL uses a generated password, which the
+library redacts from captured emulator logs. Its dynamic host port is bound to Windows loopback,
+not the LAN. The emulator session can reach **all Windows loopback listeners** through
+`host.wslc.internal`, not just SQL Server. Use only trusted emulator images. WSL 3.0.5 or newer is
+required for host loopback. SQL state is discarded on restart, even if emulator image reuse is enabled.
+
 ## Fault injection
 
 MQTT clients behave differently when the network misbehaves: reconnects, keepalive timeouts,
@@ -483,7 +513,7 @@ not share files, ports, or processes. Instances are named `wslc-{session}-{rando
 | `WithEnvironment(k, v)` / `WithEnvironmentVariables(dict)` | Scoped to container processes only. Names must be `[_A-Za-z][_A-Za-z0-9]*`. Inside every container `WSLC_SESSION_ID`, `WSLC_INSTANCE_ID`, `WSLC_OWNER_PID`, `WSLC_CREATED_AT` are also set. |
 | `WithPort(containerPort)` / `WithPort(port, bindAddress)` / `WithPort(port, IPAddress)` | Declare each Linux TCP port you probe or connect to. Host port is dynamic (`0` → runtime-assigned); resolve the address and port with `GetConnectEndpoint(containerPort)`. UDP mappings are not supported — the WSLC runtime returns `E_NOTIMPL` for them. The Windows side binds loopback (`127.0.0.1`) by default; pass a bind address (e.g. `"0.0.0.0"` or `IPAddress.Any`) to override. TCP/HTTP readiness probes honor the configured bind address. |
 | `WithPort(port, hostPort)` / `WithPort(port, hostPort, bindAddress)` | Reserve a specific Windows host port instead of a dynamic one. Use it for services that must advertise the address clients reach them on (e.g. Kafka's advertised listener); `StartAsync` fails if the host port is already in use. |
-| `WithNetworkingMode(mode)` | `Bridged` (default) or `Isolated` (no NIC — full isolation; no ports or network waits allowed; the only containment mode the runtime enforces). |
+| `WithNetworkingMode(mode)` | `Bridged` (default) or `Isolated` (no NIC — full isolation; no ports or network waits allowed; the only containment mode this library exposes). |
 | `WithCpuCount(n)` / `WithMemoryMegabytes(n)` | Caps for the session VM (megabytes). Unset falls back to `WSLC_CPU_COUNT`/`WSLC_MEMORY_MEGABYTES` when set, otherwise the runtime default. |
 | `WithScratchVolume(name, containerPath, sizeBytes, ...)` | Session VHD volume (native ext4, recreated empty every start). Prefer over bind mounts when data must not be exposed as Windows host files (the VHD still lives under the session storage directory). |
 | `WithWaitStrategy(s)` | Add a readiness condition. All must pass, run sequentially. |
@@ -630,17 +660,17 @@ await using var agent = new WslContainerBuilder()
 The library cannot enforce a destination allowlist on this runtime, so it does not
 expose an API that pretends to:
 
-- On the current WSLC runtime (WSL 3.0.3), containers are started without
-  `CAP_NET_ADMIN` (the capability set is the Docker default minus network admin).
-  `iptables`/`nftables` inside the container can neither read nor modify the ruleset,
-  and because the capability is also absent from the bounding set, no in-container
-  workaround (`setcap`, setuid, a different backend) can add it.
-- The SDK's container settings expose ingress (`PortMappings`, `NetworkingMode`) but
-  no outbound policy. Egress can therefore only be enforced by the runtime outside the
-  container's security context — network-namespace rules applied by WSLC, or the
-  user-mode session network proxy — which does not exist today.
+- Containers start without `CAP_NET_ADMIN`. The runtime seeds a Docker-like default
+  capability set minus network admin.
+- `Microsoft.WSL.Containers` 3.0.5 and later exposes `CapabilityAdditions` and
+  `CapabilityDrops` on container settings. Computer policy can block additions, and
+  container creation then fails with `WSLC_E_CAPABILITY_ADDITIONS_DISABLED`. This library
+  does not expose capability controls.
+- The SDK exposes ingress settings (`PortMappings`, `NetworkingMode`, `Networks`) but no
+  outbound policy. Egress can therefore only be enforced by the runtime outside the
+  container's security context. No SDK API provides that today.
 
-Until the runtime provides it, the only enforced containment is
+Until the runtime provides it, the only enforced containment this library offers is
 `WithNetworkingMode(Isolated)`: no NIC, so neither egress nor ingress is possible. Drive
 the workload from the outside with `Exec`/`Copy`/`Logs`. If a runtime-side policy API
 appears, egress belongs there, not inside the container.
@@ -792,7 +822,7 @@ is treated as unset.
 ## Architecture (why tests are isolated)
 
 From the [WSLC architecture deep dive](https://devblogs.microsoft.com/commandline/wslc-architecture-deep-dive/)
-(`Microsoft.WSL.Containers` 3.0.3, `wslcsdk.h`):
+(`Microsoft.WSL.Containers` 3.1.0, `wslcsdk.h`):
 
 - **Session model.** `wslservice.exe` (privileged) spawns one `wslcsession.exe` per
   session running as the calling user. WSLC creates **one session per container**
@@ -808,25 +838,31 @@ From the [WSLC architecture deep dive](https://devblogs.microsoft.com/commandlin
   Egress leaves Windows **as the session owner**, so VPNs/firewalls see it as a normal
   user process. WSLC defaults to `ContainerNetworkMode.Bridged` with dynamic TCP port
   mappings onto Windows loopback (optionally pinned with a bind address);
-  `WithNetworkingMode(Isolated)` removes the NIC (the only enforced containment). There is
-  no egress policy mechanism in WSLC 3.0.3: containers do not receive `CAP_NET_ADMIN`
-  and the runtime exposes no outbound filter.
+  `WithNetworkingMode(Isolated)` removes the NIC, and it is the only containment mode this
+  library exposes. `Microsoft.WSL.Containers` 3.1.0 exposes no egress policy API.
+  Containers start without `CAP_NET_ADMIN`; the SDK exposes capability additions and drops
+  (3.0.5 and later), and computer policy can block additions. The SDK also exposes
+  session-scoped container networks, network aliases, static addresses, host loopback, and
+  runtime network connect and disconnect on WSL 3.1.0 or later. The native SDK also exposes
+  deferred init-process IO callbacks through `WSLC_CONTAINER_START_FLAG_DEFER_IO_CALLBACKS`
+  and `WslcActivateContainerIOCallbacks`. Only the Azure Service Bus emulator module uses host
+  loopback; these SDK features are not exposed as general builder options.
 
 ## Agent containment note
 
 The defaults above are for **trusted test dependencies**, not untrusted agents.
 Bridged networking gives the container full egress (internet, LAN and host-side
 services); any `WithVolume` gives it a write path onto Windows; processes run as the
-container's default user (root in most images) with no seccomp/capability/user-namespace
-controls exposed by WSLC.
+container's default user (root in most images) with no seccomp or user-namespace controls,
+and this library exposes no capability controls.
 
 If you run agent-generated code, contain it so it can only interact with the API
 that invoked it:
 
-1. **Strongest: no network.** `WithNetworkingMode(Isolated)` removes the NIC entirely —
-   drive the agent via `ExecAsync`/`StartProcess`/`CopyTo`/`CopyFrom`/`SubscribeLogs`.
-   This is also the only containment the runtime can enforce today; an egress
-   allowlist is not available (see [Egress policy](#egress-policy-not-offered)).
+1. **Strongest: no network.** `WithNetworkingMode(Isolated)` removes the NIC entirely.
+   Drive the agent via `ExecAsync`/`StartProcess`/`CopyTo`/`CopyFrom`/`SubscribeLogs`.
+   This is also the only containment this library offers; an egress allowlist is not
+   available (see [Egress policy](#egress-policy-not-offered)).
 2. **No mounts by default.** Seed with `WithFile`/`CopyToAsync`, extract with
    `CopyFromAsync`; for scratch that must not be exposed as Windows host files use
    `WithScratchVolume`; if a bind mount is unavoidable use `VolumeAccess.ReadOnly` on the
@@ -837,8 +873,11 @@ that invoked it:
 4. **Observe.** `SubscribeLogs` + `Exec` audit trail is your record; `DisposeAsync`
    destroys the session VHD/scratch on completion.
 
-Not yet exposed by the SDK surface in WSLC: custom bind defaults beyond per-port
-`bindAddress`, non-root users, seccomp/capability controls, read-only rootfs, image
-signing, or any outbound network policy. Until those exist, treat `Isolated` + mount/port
-hygiene as layered defenses, and re-evaluate before trusting agents with
-production-adjacent access.
+Not exposed as general builder options: session-scoped container networks, network aliases, static
+addresses, capability additions and drops, host loopback, and custom bind defaults beyond
+per-port `bindAddress`. Not exposed by the SDK in `Microsoft.WSL.Containers` 3.1.0: non-root
+users, seccomp profiles, user namespaces, read-only rootfs, image signing, or any outbound
+network policy. Capability additions and drops are exposed by the SDK, but computer policy
+can block additions and this library does not wrap them. Until those gaps close, treat
+`Isolated` and mount/port hygiene as layered defenses, and re-evaluate before trusting
+agents with production-adjacent access.

@@ -174,7 +174,8 @@ bool TcpProbe(const std::string& Host, int port, std::chrono::milliseconds Timeo
     return ConnectSocket(Host, port, Timeout, token, socket);
 }
 
-bool HttpGetSucceeds(const std::string& Host, int port, const std::string& pathAndQuery, std::stop_token token)
+bool HttpGetSucceeds(const std::string& Host, int port, const std::string& pathAndQuery, std::stop_token token,
+                     bool requireSuccessStatusCode)
 {
     wil::unique_socket socket;
     if (!ConnectSocket(Host, port, c_connectTimeout, token, socket))
@@ -239,7 +240,7 @@ bool HttpGetSucceeds(const std::string& Host, int port, const std::string& pathA
         status = status * 10 + (response[i] - '0');
     }
 
-    return status >= 100 && status < 500;
+    return requireSuccessStatusCode ? status >= 200 && status < 300 : status >= 100 && status < 500;
 }
 
 } // namespace wslc::internal

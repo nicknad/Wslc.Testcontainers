@@ -6,8 +6,8 @@ Status: Accepted
 
 MQTT clients only reveal their interesting behavior — reconnect/backoff, keepalive
 timeouts, QoS 1 redelivery, last-will — when the transport misbehaves. Docker-based
-suites usually reach for Toxiproxy or `tc netem`, but this runtime gives each container
-a single init process, no sidecars, no user-defined networks, and no guaranteed Linux
+suites usually reach for Toxiproxy or `tc netem`, but this library gives each container
+a single init process, no sidecars, no cross-container networking, and no guaranteed Linux
 capabilities. Fabricating MQTT packets (a fake CONNACK, an auth rejection) would test the
 library's fiction rather than the client's real reconnect path, and a container wrapper
 that advertises a faulting mapped port would misrepresent what the container actually
@@ -48,9 +48,9 @@ test process controls.
 
 ## Rejected alternatives
 
-- **In-container proxy (Toxiproxy, socat, or a custom sidecar).** The runtime gives each
-  container one init process and no sidecars or user-defined networks; requiring an extra
-  process and port would exclude exactly the environments this library targets.
+- **In-container proxy (Toxiproxy, socat, or a custom sidecar).** This library gives each
+  container one init process and no sidecars or cross-container networking; requiring an
+  extra process and port would exclude exactly the environments this library targets.
 - **Container decorator that reports a faulting mapped port.** It would lie about what
   the container exposes: readiness, log triage and direct connections would all
   disagree with the reported endpoint.

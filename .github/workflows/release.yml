@@ -123,6 +123,11 @@ jobs:
 
   integration:
     needs: [unit, cpp-unit, guard-linux]
+    # The called workflow's ledger job pushes to development and requests
+    # contents: write; a called workflow cannot escalate the caller's token,
+    # so the grant must happen here or GitHub rejects the run at startup.
+    permissions:
+      contents: write
     uses: ./.github/workflows/integration.yml
 
   publish:

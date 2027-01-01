@@ -2,14 +2,18 @@ name: ci
 
 on:
   push:
+    # Topic branches and Dependabot PRs are covered by pull_request; pushing them would
+    # create a duplicate run that concurrency cancels into a red check on the commit.
+    branches: [development, main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A push and its pull_request are the same commit; one run per branch keeps the runner
-# pool and the check history free of duplicates, and the newer run supersedes the older.
+# A push to development and its pull_request are the same commit; one run per branch
+# keeps the runner pool and the check history free of duplicates, and the newer run
+# supersedes the older.
 concurrency:
   # Scoped by head repository so a fork pull request cannot cancel a run on this repo's
   # branches when it uses the same branch name.

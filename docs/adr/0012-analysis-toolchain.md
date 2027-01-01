@@ -32,7 +32,9 @@ version, so following the image would reformat the tree whenever the image rolls
   both versions, when the analyzer is older. This is what turned the incident into one
   actionable line while it was being fixed.
 - CI runs one workflow per branch: a push and its pull request are the same commit, so the
-  newer run cancels the older one.
+  newer run cancels the older one. Pushes only trigger `ci.yml` on `development`/`main`;
+  topic and Dependabot branches rely on their `pull_request` run, so no cancelled duplicate
+  check is attached to the commit.
 
 ## Consequences
 

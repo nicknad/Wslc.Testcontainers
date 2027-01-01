@@ -42,7 +42,8 @@ merge commit (`gh pr merge --merge`) so `development` commits stay ancestors of 
 ## Feature work
 
 1. Branch from `development`: `git checkout -b module/valkey development`.
-2. Open a PR against `development`. CI (`ci.yml`) runs on every PR and push.
+2. Open a PR against `development`. CI (`ci.yml`) runs on every PR and on pushes to
+   `development`/`main`; topic-branch pushes are covered by the PR run.
 3. Merge once green. Delete the topic branch.
 
 Dependabot is configured with `target-branch: development` (both nuget and github-actions), so its
